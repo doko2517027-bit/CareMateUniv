@@ -293,7 +293,12 @@ export async function requestUnitPublication(subjectId, unitId, input) {
   }
   const current = unitId ? await getUnit(subjectId, unitId) : null;
   const before = current && (current.publishedAt || current.published) ? publicationSnapshot(current) : null;
-  if (unitId) await saveUnitDraft(subjectId, { ...draft, id: unitId });
+  if (unitId) {
+    const actor = await getDocFromServer(doc(db, COLLECTIONS.users, auth.currentUser.uid));
+    if (["admin", "staff"].includes(actor.data()?.role)) {
+      await saveUnitDraft(subjectId, { ...draft, id: unitId });
+    }
+  }
   await addDoc(collection(db, "studyAppPublicationRequests"), {
     authorUid: auth.currentUser.uid, subjectId, unitId, payload,
     before,

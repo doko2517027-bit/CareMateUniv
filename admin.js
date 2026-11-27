@@ -37,7 +37,7 @@ import {
   listPublicationHistory,
   listOwnPublicationRequests,
   reviewPublication,
-} from "./store.js?v=33";
+} from "./store.js?v=34";
 import { renderAnnouncementManager } from "./notices.js?v=4";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -59,30 +59,65 @@ export function renderAdmin(root, context, publicationId = "") {
 }
 
 async function renderAuthorTests(root, context) {
-  root.innerHTML = '<section class="panel form-stack"><h2>テスト管理</h2><label>公開先の科目<select id="authorSubject"></select></label><button class="primary-button" id="authorCreate" type="button">問題を作成して申請</button></section>';
-  const select = root.querySelector("#authorSubject");
-  const button = root.querySelector("#authorCreate");
-  button.disabled = true;
-  addOwnPublicationHistory(root);
-  const reportsButton = document.createElement("button");
-  reportsButton.type = "button";
-  reportsButton.className = "secondary-button";
-  reportsButton.textContent = "問題の修正依頼を見る";
-  button.after(reportsButton);
-  reportsButton.onclick = () => renderAuthorReports(root, context);
-  const subjects = await listSubjects({ publishedOnly: true });
-  for (const subject of subjects) select.add(new Option(subject.name, subject.id));
-  button.disabled = !subjects.length;
-  button.onclick = async () => {
-    try {
-      const subjectId = select.value;
-      const result = await context.unitEditor({ name: "", quiz: [], fill_blank: [], published: false });
-      if (!result) return;
-      await requestUnitPublication(subjectId, "", result);
-      context.toast("公開申請を送信しました。");
-      await renderAuthorTests(root, context);
-    } catch (error) { context.toast(error.message, true); }
+  root.innerHTML = `${adminHeader("テスト管理", "区分から科目・単元を選んで問題を作成します。")}<section class="panel"><h2>区分</h2><div id="authorCatalog" class="catalog-navigation"></div></section><section class="panel inline-actions"><button id="authorPending" class="secondary-button" type="button">自分の申請中一覧</button><button id="authorReports" class="secondary-button" type="button">問題の修正依頼を見る</button></section>`;
+  bindAdminBack(root, () => renderAdminMenu(root, context));
+  root.querySelector(".back-button")?.remove();
+  root.querySelector("#authorPending").onclick = () => {
+    root.innerHTML = adminHeader("自分の申請中一覧", "申請状況と送信した内容を確認できます。");
+    bindAdminBack(root, () => renderAuthorTests(root, context));
+    addOwnPublicationHistory(root, true);
   };
+  root.querySelector("#authorReports").onclick = () => renderAuthorReports(root, context);
+  const [categories, subjects] = await Promise.all([listCategories(), listSubjects({ publishedOnly: true })]);
+  const unclassified = subjects.some(subject => !categories.some(category => category.id === subject.categoryId));
+  if (unclassified) categories.push({ id: "__other__", name: "その他" });
+  const catalog = root.querySelector("#authorCatalog");
+  const available = categories.filter(category => subjects.some(subject => category.id === "__other__"
+    ? !categories.some(item => item.id === subject.categoryId) : subject.categoryId === category.id));
+  catalog.innerHTML = available.map((category, index) => `<button class="catalog-navigation-card" data-author-category="${index}" type="button"><strong>${escapeHtml(category.name)}</strong><i>›</i></button>`).join("") || '<p class="empty">公開中の科目はありません。</p>';
+  addListSearch(catalog, "区分");
+  catalog.querySelectorAll("[data-author-category]").forEach(button => {
+    button.onclick = () => renderAuthorSubjects(root, context, available[Number(button.dataset.authorCategory)], subjects.map(subject => ({ ...subject, categoryId: categories.some(item => item.id === subject.categoryId) ? subject.categoryId : "" })));
+  });
+}
+
+function renderAuthorSubjects(root, context, category, subjects) {
+  const selected = subjects.filter(subject => category.id === "__other__" ? !subject.categoryId : subject.categoryId === category.id);
+  root.innerHTML = `${adminHeader(category.name, "科目を選択してください。")}<section class="panel"><div id="authorSubjects" class="catalog-navigation"></div></section>`;
+  bindAdminBack(root, () => renderAuthorTests(root, context));
+  const list = root.querySelector("#authorSubjects");
+  list.innerHTML = selected.map((subject, index) => `<button class="catalog-navigation-card" data-subject-index="${index}" type="button"><strong>${escapeHtml(subject.name)}</strong><i>›</i></button>`).join("");
+  addListSearch(list, "科目");
+  list.querySelectorAll("[data-subject-index]").forEach(button => {
+    button.onclick = () => renderAuthorUnits(root, context, category, selected[Number(button.dataset.subjectIndex)], subjects)
+      .catch(error => context.toast(error.message, true));
+  });
+}
+
+async function renderAuthorUnits(root, context, category, subject, subjects) {
+  const units = await listUnits(subject.id, { publishedOnly: true, forceServer: true });
+  root.innerHTML = `${adminHeader(subject.name, "単元を選ぶと、問題の追加・修正を申請できます。")}<section class="panel form-stack"><button id="authorNewUnit" class="primary-button" type="button">新しい単元・問題を作成して申請</button><div id="authorUnits" class="catalog-navigation"></div></section>`;
+  const back = () => renderAuthorSubjects(root, context, category, subjects);
+  bindAdminBack(root, back);
+  const edit = async unit => {
+    try {
+      const fresh = unit ? await getUnit(subject.id, unit.id) : { name: "", quiz: [], fill_blank: [], published: false };
+      if (unit && !fresh?.published) throw new Error("この単元は現在利用できません。");
+      const result = await context.unitEditor(fresh, root);
+      if (!result) return renderAuthorUnits(root, context, category, subject, subjects);
+      delete result._action;
+      await requestUnitPublication(subject.id, unit?.id || "", result);
+      context.toast("公開申請を送信しました。");
+      await renderAuthorUnits(root, context, category, subject, subjects);
+    } catch (error) { context.toast(error.message || "申請できませんでした。", true); }
+  };
+  root.querySelector("#authorNewUnit").onclick = () => edit(null);
+  const list = root.querySelector("#authorUnits");
+  list.innerHTML = units.map((unit, index) => `<button class="catalog-navigation-card" data-unit-index="${index}" type="button"><span><strong>${escapeHtml(unit.name)}</strong><small>問題を追加・修正して申請</small></span><i>›</i></button>`).join("") || '<p class="empty">新しい単元から問題を作成できます。</p>';
+  addListSearch(list, "単元・試験範囲", units.map(unit => unit.range));
+  list.querySelectorAll("[data-unit-index]").forEach(button => {
+    button.onclick = () => edit(units[Number(button.dataset.unitIndex)]);
+  });
 }
 
 async function renderAuthorReports(root, context) {
@@ -96,7 +131,7 @@ async function renderAuthorReports(root, context) {
   } catch (error) { list.textContent = error.message || "修正依頼を読み込めませんでした。"; }
 }
 
-function addOwnPublicationHistory(root) {
+function addOwnPublicationHistory(root, pendingOnly = false) {
   const panel = document.createElement("section");
   panel.className = "panel form-stack";
   panel.innerHTML = '<h2>自分の公開申請</h2><button class="secondary-button" type="button">最新の状況を確認</button><div class="admin-list" aria-live="polite"></div>';
@@ -107,7 +142,8 @@ function addOwnPublicationHistory(root) {
   refresh.onclick = async () => {
     refresh.disabled = true;
     try {
-      const requests = await listOwnPublicationRequests();
+      const allRequests = await listOwnPublicationRequests();
+      const requests = pendingOnly ? allRequests.filter(request => request.status === "pending") : allRequests;
       list.innerHTML = requests.map(request =>
         `<article class="admin-row"><div style="overflow-wrap:anywhere"><strong>${escapeHtml(request.payload?.name || "単元")}</strong><p>${escapeHtml(dateText(request.createdAt))}</p></div><span class="chip${request.status === "rejected" ? " danger" : ""}">${labels[request.status] || "確認中"}</span></article>${publicationDetails(request)}`
       ).join("") || '<p class="empty">公開申請はありません。</p>';
