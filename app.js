@@ -561,6 +561,12 @@ function startPublicationWatch() {
     if (stored !== null) seen = new Set(JSON.parse(stored));
   } catch {}
   const notify = async request => {
+    const hourInJapan = time => Number(new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Tokyo", hour: "2-digit", hourCycle: "h23",
+    }).format(time));
+    const createdAt = request.createdAt?.toDate?.();
+    if (!createdAt || hourInJapan(createdAt) < 7 || hourInJapan(createdAt) >= 22
+      || hourInJapan(new Date()) < 7 || hourInJapan(new Date()) >= 22) return;
     toast("新しい問題公開申請が届きました。");
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     try {
