@@ -68,13 +68,14 @@ async function renderAuthorTests(root, context) {
     addOwnPublicationHistory(root, true);
   };
   root.querySelector("#authorReports").onclick = () => renderAuthorReports(root, context);
-  const [categories, subjects] = await Promise.all([listCategories(), listSubjects({ publishedOnly: true })]);
+  const [categories, subjectCatalog] = await Promise.all([listCategories(), callProtectedApi("listStudyAuthorSubjects", {})]);
+  const subjects = subjectCatalog.subjects;
   const unclassified = subjects.some(subject => !categories.some(category => category.id === subject.categoryId));
   if (unclassified) categories.push({ id: "__other__", name: "その他" });
   const catalog = root.querySelector("#authorCatalog");
   const available = categories.filter(category => subjects.some(subject => category.id === "__other__"
     ? !categories.some(item => item.id === subject.categoryId) : subject.categoryId === category.id));
-  catalog.innerHTML = available.map((category, index) => `<button class="catalog-navigation-card" data-author-category="${index}" type="button"><strong>${escapeHtml(category.name)}</strong><i>›</i></button>`).join("") || '<p class="empty">公開中の科目はありません。</p>';
+  catalog.innerHTML = available.map((category, index) => `<button class="catalog-navigation-card" data-author-category="${index}" type="button"><strong>${escapeHtml(category.name)}</strong><i>›</i></button>`).join("") || '<p class="empty">登録された科目はありません。</p>';
   addListSearch(catalog, "区分");
   catalog.querySelectorAll("[data-author-category]").forEach(button => {
     button.onclick = () => renderAuthorSubjects(root, context, available[Number(button.dataset.authorCategory)], subjects.map(subject => ({ ...subject, categoryId: categories.some(item => item.id === subject.categoryId) ? subject.categoryId : "" })));
