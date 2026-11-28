@@ -37,7 +37,7 @@ import {
   listPublicationHistory,
   listOwnPublicationRequests,
   reviewPublication,
-} from "./store.js?v=34";
+} from "./store.js?v=35";
 import { renderAnnouncementManager } from "./notices.js?v=4";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -96,7 +96,7 @@ function renderAuthorSubjects(root, context, category, subjects) {
 }
 
 async function renderAuthorUnits(root, context, category, subject, subjects) {
-  const units = await listUnits(subject.id, { publishedOnly: true, forceServer: true });
+  const units = await listUnits(subject.id, { publishedOnly: true, forceServer: true, skipSubjectRead: true });
   root.innerHTML = `${adminHeader(subject.name, "単元を選ぶと、問題の追加・修正を申請できます。")}<section class="panel form-stack"><button id="authorNewUnit" class="primary-button" type="button">新しい単元・問題を作成して申請</button><div id="authorUnits" class="catalog-navigation"></div></section>`;
   const back = () => renderAuthorSubjects(root, context, category, subjects);
   bindAdminBack(root, back);

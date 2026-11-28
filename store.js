@@ -86,12 +86,12 @@ export async function saveSubject({ id, name, categoryId, published = false, ord
 }
 export async function removeSubject(id) { await deleteDoc(doc(db, COLLECTIONS.subjects, id)); }
 
-export async function listUnits(subjectId, { publishedOnly = false, forceServer = false } = {}) {
+export async function listUnits(subjectId, { publishedOnly = false, forceServer = false, skipSubjectRead = false } = {}) {
   const unitsRef = collection(db, COLLECTIONS.subjects, subjectId, "units");
   const subjectRef = doc(db, COLLECTIONS.subjects, subjectId);
   const [snapshots, subject] = await Promise.all([
     readDocs(publishedOnly ? query(unitsRef, where("published", "==", true)) : unitsRef, forceServer),
-    forceServer ? getDocFromServer(subjectRef) : getDoc(subjectRef),
+    skipSubjectRead ? Promise.resolve({ data: () => ({}) }) : forceServer ? getDocFromServer(subjectRef) : getDoc(subjectRef),
   ]);
   const ranks = new Map((subject.data()?.catalogUnitOrder || []).map((id, index) => [id, index]));
   return snapshots.docs.map((item) => ({ id: item.id, ...item.data() }))
