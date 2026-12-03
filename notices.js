@@ -1,4 +1,4 @@
-import { pushApi } from "./push.js?v=1";
+import { pushApi } from "./push.js?v=2";
 import { auth } from "./firebase.js?v=8";
 import {
   listAnnouncements,

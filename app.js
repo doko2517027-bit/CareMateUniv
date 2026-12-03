@@ -1,4 +1,4 @@
-import { registerPush } from "./push.js?v=1";
+import { registerPush, pushApi, pushEnvironmentMessage, enablePushFromTap } from "./push.js?v=2";
 import { auth, isAdminAuthEmail } from "./firebase.js?v=8";
 import { renderDictionary } from "./dictionary.js?v=4";
 import {
@@ -21,7 +21,7 @@ import {
 } from "./auth.js?v=17";
 import { renderTestHome, stopStudyUnitWatch } from "./exam.js?v=22";
 import { parseUnitJson, renderAdmin, renderPersonalAnalytics } from "./admin.js?v=50";
-import { renderStudentNotices, stopNoticeViewWatch } from "./notices.js?v=5";
+import { renderStudentNotices, stopNoticeViewWatch } from "./notices.js?v=6";
 import { watchAnnouncementReads, watchAnnouncements, watchOpenQuestionReports } from "./store.js?v=17";
 import { watchPendingPublications } from "./store.js?v=30";
 import { uploadStudyFile } from "./upload.js?v=1";
@@ -200,10 +200,8 @@ function reportDialog() {
   });
 }
 async function enableAdminNotifications() {
-  if (!("Notification" in window)) { toast("このブラウザは通知に対応していません。", true); return "unsupported"; }
-  const permission = await Notification.requestPermission();
-  if (permission === "granted") { await registerPush(); toast("通知を有効にしました。"); }
-  else toast("ブラウザ設定で通知を許可してください。", true);
+  const permission = await enablePushFromTap();
+  toast("この端末への通知を登録しました。");
   return permission;
 }
 
@@ -654,11 +652,32 @@ function setTheme(theme) {
 async function renderSettings(root) {
   const accountLine = ["admin", "staff"].includes(profile.role) ? profile.studentNumber : `${profile.studentNumber} / ${profile.email}`;
   root.innerHTML = `<section class="hero"><div><span class="chip">アカウント</span><h2>${escapeHtml(profile.name)}</h2><p>${escapeHtml(accountLine)}</p><p>3時間操作がないと自動でログアウトします。</p></div><span class="hero-badge">${profile.studentNumber === "2510044" ? "主管理者" : ["admin", "staff"].includes(profile.role) ? (profile.role === "staff" ? "教職員" : "管理者") : profile.role === "author" ? "問題作成者" : "学生"}</span></section><section class="panel"><div class="panel-header"><div><h2>ログイン保護</h2><p>共有端末や置き忘れから学習情報を守ります。</p></div><span class="chip">自動</span></div><div class="security-summary"><p><strong>操作がない場合</strong><span>${sessionDurationText(SESSION_IDLE_MS)}で自動ログアウト</span></p><p><strong>連続ログイン</strong><span>最長${sessionDurationText(SESSION_ABSOLUTE_MS)}</span></p></div><p class="hint">期限が切れた後は、学籍番号とパスワードでもう一度ログインしてください。</p></section><section class="panel"><div class="panel-header"><div><h2>パスワード変更</h2><p>現在のパスワードを確認して変更します。</p></div></div><form id="passwordForm" class="form-stack"><label>現在のパスワード<input name="currentPassword" type="password" autocomplete="current-password" required minlength="8"></label><label>新しいパスワード<input name="nextPassword" type="password" autocomplete="new-password" required minlength="8"></label><label>新しいパスワード（再入力）<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8"></label><button class="primary-button" type="submit">パスワードを変更</button><p id="passwordStatus" class="status"></p></form></section><section class="panel"><div class="panel-header"><div><h2>ログアウト</h2><p>この端末のログイン状態を終了します。</p></div></div><button id="logoutButton" class="danger-button" type="button">ログアウト</button></section>`;
-  root.insertAdjacentHTML("afterbegin", '<section class="panel"><h2>お知らせ通知</h2><p>この端末への通知を登録・確認できます。</p><button id="enableNoticePush" class="primary-button" type="button">通知を有効にする</button><p id="noticePushStatus" class="status"></p></section>');
-  root.querySelector('#enableNoticePush').onclick = async () => {
-    try { const permission = await enableAdminNotifications(); root.querySelector('#noticePushStatus').textContent = permission === 'granted' ? 'この端末への通知を登録しました。' : '通知は許可されていません。'; }
-    catch (error) { root.querySelector('#noticePushStatus').textContent = error.message; }
+  root.insertAdjacentHTML("afterbegin", `<section class="panel form-stack"><h2>お知らせ通知</h2><p>通知は端末ごとの登録が必要です。</p><button id="enableNoticePush" class="primary-button" type="button">この端末の通知を登録</button>${profile.studentNumber === '2510044' ? '<button id="testOwnerPush" class="secondary-button" type="button">自分だけにテスト通知</button>' : ''}<p id="noticePushStatus" class="status" role="status">${escapeHtml(pushEnvironmentMessage() || 'この端末の通知登録を確認しています…')}</p></section>`);
+  const output = root.querySelector('#noticePushStatus');
+  const updatePushStatus = async () => {
+    const reason = pushEnvironmentMessage();
+    if (reason) { output.textContent = reason; return; }
+    if (Notification.permission !== 'granted') { output.textContent = 'この端末の通知は未登録です。上のボタンから許可してください。'; return; }
+    try { output.textContent = await registerPush() ? 'この端末は通知先として登録済みです。' : 'この端末の通知は未登録です。'; }
+    catch (error) { output.textContent = error.message; }
   };
+  void updatePushStatus();
+  root.querySelector('#enableNoticePush').onclick = async event => {
+    event.currentTarget.disabled = true;
+    try { await enableAdminNotifications(); output.textContent = 'この端末への通知を登録しました。'; }
+    catch (error) { output.textContent = error.message; }
+    finally { if (root.isConnected) root.querySelector('#enableNoticePush').disabled = false; }
+  };
+  root.querySelector('#testOwnerPush')?.addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await enablePushFromTap();
+      const result = await pushApi('testStudyOwnerNotification');
+      output.textContent = result.sent > 0 ? `2510044だけに送信しました（${result.sent}台）。このスマホへの到着をご確認ください。` : '通知を送信できませんでした。端末登録をご確認ください。';
+    } catch (error) { output.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
   $("#passwordForm", root).addEventListener("submit", async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const output = $("#passwordStatus", root); if (form.get("nextPassword") !== form.get("confirmPassword")) { status(output, "新しいパスワードが一致しません。", true); return; } try { loading(true, "パスワードを変更中…"); await changeOwnPassword(form.get("currentPassword"), form.get("nextPassword")); event.currentTarget.reset(); status(output, "パスワードを変更しました。"); } catch (error) { status(output, authErrorMessage(error), true); } finally { loading(false); } });
   if (profile.inviteCode && !profile.invitedStudent && !profile.universityEmailConfirmed && profile.studentNumber !== "2510044") {
     root.insertAdjacentHTML("beforeend", '<section class="panel form-stack"><h2>大学メールの確認</h2><p>学生の役職に変更する前に、大学メールへ届くリンクを開き、もう一度このボタンを押してください。</p><button id="linkUniversityEmail" class="secondary-button">大学メールを確認</button><p id="universityEmailStatus" role="status"></p></section>');

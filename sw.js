@@ -1,5 +1,5 @@
-const CACHE = "caremate-univ-v25";
-const ASSETS = ["./", "index.html", "security.js?v=1", "styles.css?v=19", "intro.css?v=2", "intro.js?v=1", "app.js?v=71", "auth.js?v=10", "session.js?v=1", "store.js?v=17", "exam.js?v=15", "admin.js?v=16", "notices.js?v=5", "shuffle.js?v=1", "upload.js?v=1", "firebase.js?v=8", "push.js?v=1", "manifest.json", "assets/cmu-icon.png"];
+const CACHE = "caremate-univ-v26";
+const ASSETS = ["./", "index.html", "security.js?v=1", "styles.css?v=19", "intro.css?v=2", "intro.js?v=1", "app.js?v=72", "auth.js?v=10", "session.js?v=1", "store.js?v=17", "exam.js?v=15", "admin.js?v=16", "notices.js?v=6", "shuffle.js?v=1", "upload.js?v=1", "firebase.js?v=8", "push.js?v=2", "manifest.json", "assets/cmu-icon.png"];
 self.addEventListener("install", (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (event) => event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (event) => {
