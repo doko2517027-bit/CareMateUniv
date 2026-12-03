@@ -1,3 +1,4 @@
+import { registerPush } from "./push.js?v=1";
 import { auth, isAdminAuthEmail } from "./firebase.js?v=8";
 import { renderDictionary } from "./dictionary.js?v=4";
 import {
@@ -20,7 +21,7 @@ import {
 } from "./auth.js?v=17";
 import { renderTestHome, stopStudyUnitWatch } from "./exam.js?v=22";
 import { parseUnitJson, renderAdmin, renderPersonalAnalytics } from "./admin.js?v=50";
-import { renderStudentNotices, stopNoticeViewWatch } from "./notices.js?v=4";
+import { renderStudentNotices, stopNoticeViewWatch } from "./notices.js?v=5";
 import { watchAnnouncementReads, watchAnnouncements, watchOpenQuestionReports } from "./store.js?v=17";
 import { watchPendingPublications } from "./store.js?v=30";
 import { uploadStudyFile } from "./upload.js?v=1";
@@ -201,14 +202,14 @@ function reportDialog() {
 async function enableAdminNotifications() {
   if (!("Notification" in window)) { toast("このブラウザは通知に対応していません。", true); return "unsupported"; }
   const permission = await Notification.requestPermission();
-  if (permission === "granted") toast("管理者向けの修正依頼通知を有効にしました。");
+  if (permission === "granted") { await registerPush(); toast("通知を有効にしました。"); }
   else toast("ブラウザ設定で通知を許可してください。", true);
   return permission;
 }
 
 function promptRegistrationNotificationPermission() {
   if (!("Notification" in window)) return Promise.resolve("unsupported");
-  if (Notification.permission !== "default") return Promise.resolve(Notification.permission);
+  if (Notification.permission !== "default") { if (Notification.permission === "granted") void registerPush().catch(error => toast(error.message, true)); return Promise.resolve(Notification.permission); }
   return new Promise((resolve) => {
     const dialog = openDialog(`<section class="notification-onboarding"><span class="hero-badge">登録完了</span><h2>通知を許可しますか？</h2><p>新しいお知らせや、管理者の場合は問題の修正依頼をすぐに確認できます。通知はブラウザの設定からいつでも変更できます。</p><div class="inline-actions"><button id="notificationLater" class="secondary-button" type="button">あとで</button><button id="notificationAllow" class="primary-button" type="button">通知を許可</button></div></section>`);
     const done = (value) => { dialog.onclose = null; closeDialog(); resolve(value); };
@@ -216,6 +217,7 @@ function promptRegistrationNotificationPermission() {
     $("#notificationAllow").onclick = async () => {
       try {
         const permission = await Notification.requestPermission();
+        if (permission === "granted") await registerPush();
         toast(permission === "granted" ? "通知を有効にしました。" : "通知は許可されませんでした。", permission !== "granted");
         done(permission);
       } catch (_) {
@@ -553,7 +555,7 @@ function startPublicationWatch() {
   stopPublicationWatch?.();
   stopPublicationWatch = null;
   const uid = auth.currentUser?.uid;
-  if (!uid || !["admin", "staff"].includes(profile?.role)) return;
+  if (!uid || profile?.role !== "admin") return;
   const storageKey = `cmu-checked-publications-${uid}`;
   let seen;
   try {
@@ -627,7 +629,7 @@ function startStudentNoticeWatch() {
       const revision = Number(item.notificationRevision || 0);
       const previous = knownAnnouncementRevisions.get(item.id);
       return revision > 0 && (previous === undefined || revision > previous);
-    }).forEach(showStudentNoticeNotification);
+    });
     knownAnnouncementRevisions = new Map(items.map((item) => [item.id, Number(item.notificationRevision || 0)]));
     initialized = true;
   }, (error) => console.warn("お知らせを更新できませんでした。", error));
@@ -652,6 +654,11 @@ function setTheme(theme) {
 async function renderSettings(root) {
   const accountLine = ["admin", "staff"].includes(profile.role) ? profile.studentNumber : `${profile.studentNumber} / ${profile.email}`;
   root.innerHTML = `<section class="hero"><div><span class="chip">アカウント</span><h2>${escapeHtml(profile.name)}</h2><p>${escapeHtml(accountLine)}</p><p>3時間操作がないと自動でログアウトします。</p></div><span class="hero-badge">${profile.studentNumber === "2510044" ? "主管理者" : ["admin", "staff"].includes(profile.role) ? (profile.role === "staff" ? "教職員" : "管理者") : profile.role === "author" ? "問題作成者" : "学生"}</span></section><section class="panel"><div class="panel-header"><div><h2>ログイン保護</h2><p>共有端末や置き忘れから学習情報を守ります。</p></div><span class="chip">自動</span></div><div class="security-summary"><p><strong>操作がない場合</strong><span>${sessionDurationText(SESSION_IDLE_MS)}で自動ログアウト</span></p><p><strong>連続ログイン</strong><span>最長${sessionDurationText(SESSION_ABSOLUTE_MS)}</span></p></div><p class="hint">期限が切れた後は、学籍番号とパスワードでもう一度ログインしてください。</p></section><section class="panel"><div class="panel-header"><div><h2>パスワード変更</h2><p>現在のパスワードを確認して変更します。</p></div></div><form id="passwordForm" class="form-stack"><label>現在のパスワード<input name="currentPassword" type="password" autocomplete="current-password" required minlength="8"></label><label>新しいパスワード<input name="nextPassword" type="password" autocomplete="new-password" required minlength="8"></label><label>新しいパスワード（再入力）<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8"></label><button class="primary-button" type="submit">パスワードを変更</button><p id="passwordStatus" class="status"></p></form></section><section class="panel"><div class="panel-header"><div><h2>ログアウト</h2><p>この端末のログイン状態を終了します。</p></div></div><button id="logoutButton" class="danger-button" type="button">ログアウト</button></section>`;
+  root.insertAdjacentHTML("afterbegin", '<section class="panel"><h2>お知らせ通知</h2><p>この端末への通知を登録・確認できます。</p><button id="enableNoticePush" class="primary-button" type="button">通知を有効にする</button><p id="noticePushStatus" class="status"></p></section>');
+  root.querySelector('#enableNoticePush').onclick = async () => {
+    try { const permission = await enableAdminNotifications(); root.querySelector('#noticePushStatus').textContent = permission === 'granted' ? 'この端末への通知を登録しました。' : '通知は許可されていません。'; }
+    catch (error) { root.querySelector('#noticePushStatus').textContent = error.message; }
+  };
   $("#passwordForm", root).addEventListener("submit", async (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); const output = $("#passwordStatus", root); if (form.get("nextPassword") !== form.get("confirmPassword")) { status(output, "新しいパスワードが一致しません。", true); return; } try { loading(true, "パスワードを変更中…"); await changeOwnPassword(form.get("currentPassword"), form.get("nextPassword")); event.currentTarget.reset(); status(output, "パスワードを変更しました。"); } catch (error) { status(output, authErrorMessage(error), true); } finally { loading(false); } });
   if (profile.inviteCode && !profile.invitedStudent && !profile.universityEmailConfirmed && profile.studentNumber !== "2510044") {
     root.insertAdjacentHTML("beforeend", '<section class="panel form-stack"><h2>大学メールの確認</h2><p>学生の役職に変更する前に、大学メールへ届くリンクを開き、もう一度このボタンを押してください。</p><button id="linkUniversityEmail" class="secondary-button">大学メールを確認</button><p id="universityEmailStatus" role="status"></p></section>');
@@ -706,6 +713,7 @@ async function enterApp(foundProfile) {
   startAdminReportWatch();
   startPublicationWatch();
   startStudentNoticeWatch();
+  void registerPush().catch(error => toast(`通知登録：${error.message}`, true));
   startSessionGuard(auth.currentUser.uid);
   showOnly("#appShell");
   const requestedPage = new URLSearchParams(location.search).get("page");

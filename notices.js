@@ -1,3 +1,4 @@
+import { pushApi } from "./push.js?v=1";
 import { auth } from "./firebase.js?v=8";
 import {
   listAnnouncements,
@@ -236,8 +237,13 @@ export async function renderAnnouncementManager(root, context, onBack) {
       try {
         context.loading(true, editing ? "お知らせを更新中…" : "お知らせを公開中…");
         const sendNotification = event.currentTarget.elements.sendNotification.checked;
-        await saveAnnouncement({ id: editing?.id || "", title: event.currentTarget.elements.title.value, bodyHtml: cleanHtml, bodyText, attachments, published: true, sendNotification });
-        context.toast(`${editing ? "お知らせを更新" : "お知らせを公開"}しました。${sendNotification ? "通知も送信しました。" : "通知は送信していません。"}`);
+        const savedId = await saveAnnouncement({ id: editing?.id || "", title: event.currentTarget.elements.title.value, bodyHtml: cleanHtml, bodyText, attachments, published: true, sendNotification });
+        let delivery = null;
+        if (sendNotification) {
+          try { delivery = await pushApi('sendStudyAnnouncementNotification', { id: savedId }); }
+          catch (error) { context.toast(`お知らせは保存しましたが、通知は送信できませんでした：${error.message}`, true); }
+        }
+        context.toast(`${editing ? "お知らせを更新" : "お知らせを公開"}しました。${!sendNotification ? "通知は送信していません。" : delivery?.registered === 0 ? "通知を登録した端末はありません。" : delivery?.failed ? "一部の端末へ通知できませんでした。" : delivery ? "通知を送信しました。" : "通知は未送信です。"}`);
         items = await listAnnouncements({ admin: true }); editing = null; attachments = []; render();
       } catch (error) { context.toast(error.message || "お知らせを保存できませんでした。", true); }
       finally { context.loading(false); }
